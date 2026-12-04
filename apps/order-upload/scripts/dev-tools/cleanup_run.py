@@ -28,6 +28,7 @@ from benchling_sdk.models import (
     EntityArchiveReason,
 )
 
+from adc_lot_parse import LOT_ORDER_FIELD, LOT_SOURCE_FIELD, SCHEMAS as ADC_SCHEMAS
 from benchling_io import NET_ERRS, chunked, connect, wait_for_task
 from genscript_marker import archive_marker
 from genscript_parse import SCHEMAS, lot_name_has_order  # single source of truth for schema ids
@@ -101,6 +102,12 @@ def discover_ids(benchling: Benchling, order_id: str, env: str
         if not (_name_held(lot) and lot_name_has_order(lot.name or "", prefix)):
             continue
         lot_ids.setdefault(lot.id, lot.name or "")
+
+    # Asked before the slow scans: archiving these lots would leave ADC lots pointing at nothing.
+    dependents = dependent_adc_orders(benchling, list(lot_ids), env)
+    if dependents:
+        sys.exit(f"ERROR: ADC order(s) {', '.join(dependents)} were made from {prefix} and are "
+                 f"still in Benchling. Clean them up first, then this order.")
 
     # Sequences: match the "Order ID" field, "<prefix>-<n>".
     print(f"  Sequences: scanning schema for Order ID {prefix!r} ...", flush=True)
@@ -258,6 +265,17 @@ def rename_and_archive(benchling: Benchling, ids: list[str], kind: str,
     if done:
         archive_batches(archive_batch, ids, kind)
     return done
+
+
+def dependent_adc_orders(benchling: Benchling, lot_ids: list[str], env: str) -> list[str]:
+    """ADC orders holding an active lot made from one of these GenScript lots."""
+    wanted, orders = set(lot_ids), set()
+    for lot in _list_all(lambda: benchling.custom_entities.list(
+            schema_id=ADC_SCHEMAS[env]["adc_lot"]), "adc_lots.list"):
+        fields = lot.fields or {}
+        if _active(lot) and getattr(fields.get(LOT_SOURCE_FIELD), "value", None) in wanted:
+            orders.add(getattr(fields.get(LOT_ORDER_FIELD), "value", None) or lot.name)
+    return sorted(orders)
 
 
 def parse_args(argv=None) -> argparse.Namespace:

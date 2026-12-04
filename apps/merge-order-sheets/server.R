@@ -1312,16 +1312,21 @@ server = function(input, output, session) {
     },
     rownames = TRUE,
     selection = "none",
-    options = list(pageLength=6,
-                   dom = "tpf",
+    options = list(pageLength=5,
+                   dom = "tp",
                    columnDefs = list(
                        list(className='dt-nowrap', targets='_all'))
     )))
 
+    adc_hint_ui = tags$p("Pick the GenScript order(s), upload the ADC list, then preprocess.",
+                         class="h6 text-secondary")
+
+    output$adc_match = renderUI(adc_hint_ui)
+
     observe({
         removeUI("#adc_merge_div1")
         adc_list_val(NULL)
-        output$adc_match = renderUI(NULL)
+        output$adc_match = renderUI(adc_hint_ui)
         output$adc_preview = DT::renderDataTable(NULL)
 
         info = input$adc_list_file
@@ -1370,6 +1375,10 @@ server = function(input, output, session) {
                 n_ok = sum(adc_df$n_match == 1)
                 all_ok = n_ok == nrow(adc_df)
 
+                tubes_df = adc_tubes(adc_df)
+                n_tubes = sum(as.numeric(adc_df[["Unit(Tube)"]]))
+                n_boxes = length(unique(unlist(strsplit(tubes_df[["Box Name"]], " | ", fixed=TRUE))))
+
                 show = adc_df[,c("ADC #", "ADC ID", "Antibody", "Unit(Tube)"),drop=F]
                 show[["GenScript lot"]] = adc_df[["source_gs_lot_no"]]
                 sel = !adc_df$n_match == 1
@@ -1390,6 +1399,9 @@ server = function(input, output, session) {
                     tags$div(
                         tags$p(paste0(n_ok, " of ", nrow(adc_df),
                                       " ADCs matched to a GenScript lot"),
+                               class="h6 text-secondary"),
+                        tags$p(paste0(n_tubes, " tubes in ", n_boxes,
+                                      " temporary box(es), from 'Unit(Tube)'"),
                                class="h6 text-secondary"),
                         if (!all_ok) {
                             tags$p(paste0("Not matched to exactly one lot: ",
@@ -1478,6 +1490,17 @@ server = function(input, output, session) {
 
             adc_list_val(NULL)
             adc_front_val(adc_front_val() + 1)
+
+            output$adc_preview = DT::renderDataTable(NULL)
+            output$adc_match = renderUI(
+                tags$div(
+                    tags$p(paste0("Merge complete: ", order_id, ", ",
+                                  nrow(merged_df), " ADC lots"),
+                           class="h6 text-primary fw-bold"),
+                    tags$p(paste0("Saved to ", adc_merged_sheets),
+                           class="text-secondary")
+                )
+            )
 
             showNotification(
                 ui = "Merge complete!",

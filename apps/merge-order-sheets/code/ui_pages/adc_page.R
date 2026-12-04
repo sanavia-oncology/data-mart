@@ -54,20 +54,14 @@ if (nzchar(adc_dir_ui)) {
                 ),
 
                 tags$div(
-                    class="row",
-                    tags$div(
-                        class="col",
-                        tags$p("Merged ADC orders table",
-                               class="h5 text-primary fw-bold"),
-                        DT::dataTableOutput("adc_front_tab")
-                    ),
-                    tags$div(
-                        class="col",
-                        tags$p("ADC list preview",
-                               class="h5 text-primary fw-bold"),
-                        uiOutput("adc_match"),
-                        DT::dataTableOutput("adc_preview")
-                    )
+                    tags$p("ADC list preview",
+                           class="h5 text-primary fw-bold"),
+                    uiOutput("adc_match"),
+                    DT::dataTableOutput("adc_preview"),
+                    tags$br(),
+                    tags$p("Merged ADC orders table",
+                           class="h5 text-primary fw-bold"),
+                    DT::dataTableOutput("adc_front_tab")
                 )
             )
         )

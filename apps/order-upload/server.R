@@ -201,6 +201,9 @@ server <- function(input, output, session) {
     # Disk only: the orders folder + the status file. No Benchling.
     load_orders <- function() {
         df <- discover_orders(ecfg()$orders_dir)
+        # ADC only: the GenScript order(s) behind each sheet, read once per load for the table.
+        if (is_adc()) df$made_from <- vapply(df$csv_path, function(p) paste(adc_sources(p), collapse = ", "),
+                                             character(1), USE.NAMES = FALSE)
         orders_rv(df)
         selected_rv(intersect(selected_rv(), df$order_id))
         apply_states(read_status_cache(ecfg()))
@@ -214,15 +217,20 @@ server <- function(input, output, session) {
         if (!is.null(st) && !is.null(st[[id]])) apply_states(st[id])
     }
 
-    # Refresh is the only thing that talks to Benchling. Startup reads disk and stops there.
+    # Refresh checks Benchling on demand; startup only does when it has no status file to show.
     observeEvent(input$refresh, {
         if (isTRUE(run_rv$running) || isTRUE(status_busy())) return()
         start_ping()
         df <- load_orders()
         launch_status(if (nrow(df)) df$order_id else character(0))
     })
-    # Disk only, so the table is up as soon as the page is; the mirror stands until a Refresh.
-    if (!embed) isolate(load_orders())
+    # Disk first, so the table is up as soon as the page is. With no mirror (fresh install, or an
+    # update wiped logs/) every row would read "No", so that one case checks Benchling straight away.
+    if (!embed) isolate({
+        df <- load_orders()
+        if (!length(read_status_cache(ecfg())))
+            launch_status(if (nrow(df)) df$order_id else character(0))
+    })
 
     # The sync's answer wins where it differs; a failed/empty run leaves the mirror's values alone.
     observe({
@@ -310,9 +318,12 @@ server <- function(input, output, session) {
         st <- status_rv()
         uploaded <- if (!sync_ok()) rep("—", nrow(df)) else vapply(df$order_id, function(id)
             switch(order_state(st[[id]]), complete = "Yes", partial = "Failed", "No"), character(1))
-        data.frame(`Order ID` = df$order_id,
-                   `Order Date` = ifelse(is.na(df$order_date), "", format(df$order_date, "%Y-%m-%d")),
-                   Uploaded = uploaded, check.names = FALSE, stringsAsFactors = FALSE)
+        out <- data.frame(`Order ID` = df$order_id,
+                          `Order Date` = ifelse(is.na(df$order_date), "", format(df$order_date, "%Y-%m-%d")),
+                          check.names = FALSE, stringsAsFactors = FALSE)
+        if (!is.null(df$made_from)) out[["Made from"]] <- df$made_from
+        out$Uploaded <- uploaded
+        out
     })
 
     orders_filtered = reactive({
@@ -325,6 +336,7 @@ server <- function(input, output, session) {
     })
 
     orders_proxy <- DT::dataTableProxy("orders_table")
+    rendered_cols <- NULL   # plain var: the columns the client table was last drawn with
 
     # Runs before the observer below, so the clear and the page reset both reach the client
     # ahead of the redraw. Without selectPage a filter applied from page 2+ lands past the
@@ -346,6 +358,7 @@ server <- function(input, output, session) {
         # drawCallback re-applies the selection after every redraw (e.g. the status replaceData),
         # which would otherwise drop the Select highlight; the suppress flag stops that re-select
         # from echoing back to Shiny.
+        rendered_cols <<- names(isolate(orders_filtered()))
         DT::datatable(isolate(orders_filtered()), rownames = FALSE, extensions = "Select",
         selection = 'none',
         options = list(pageLength = 7,
@@ -387,6 +400,8 @@ server <- function(input, output, session) {
         if (embed) return()
         data <- orders_filtered()
         if (is.null(orders_rv()) || !nrow(orders_rv())) return()
+        # A type switch changes the columns; the re-render draws those, replaceData would mismatch.
+        if (!identical(names(data), rendered_cols)) return()
         DT::replaceData(orders_proxy, data, resetPaging = FALSE, rownames = FALSE, clearSelection = "none")
     })
 
@@ -459,6 +474,8 @@ server <- function(input, output, session) {
             tags$p(sprintf("%s failed — an error occurred.",
                            if (identical(res$kind, "cleanup")) "Clean up" else "Upload"),
                    class = "text-danger fw-bold", style = "font-size: 13px; margin: 0 0 2px;"),
+            if (length(res$reason))
+                tags$p(res$reason, class = "text-danger", style = "font-size: 13px; margin: 0 0 4px;"),
             tags$p(sprintf("Error logs are at %s", res$logfile %||% log_dir),
                    class = "text-secondary", style = "font-size: 12px; margin: 0; word-break: break-all;")
         )
@@ -515,10 +532,35 @@ server <- function(input, output, session) {
         queue_rv(ids); start_next()
     }, ignoreInit = TRUE)
 
+    # ADC orders in Benchling that were made from these GenScript orders, by the local files. The
+    # clean-up script asks the tenant the same question, so a stale mirror can't get past it.
+    dependent_adc <- function(ids) {
+        adc_dir <- adc_dir_rv() %||% ""
+        if (is_adc() || !nzchar(adc_dir)) return(character(0))
+        df <- discover_orders(adc_dir)
+        st <- read_status_cache(ecfg(), "adc")
+        up <- df[vapply(df$order_id, function(i) order_state(st[[i]]) %in% c("complete", "partial"),
+                        logical(1)), , drop = FALSE]
+        up$order_id[vapply(up$csv_path, function(p) any(adc_sources(p) %in% ids), logical(1))]
+    }
+
     # Clean up is destructive — confirm (naming the order) before doing anything.
     observeEvent(input$cleanup_btn, {
         if (isTRUE(run_rv$running)) return()
         ids <- selected_split()$up; if (!length(ids)) return()
+        dep <- dependent_adc(ids)
+        if (length(dep)) {
+            showModal(modalDialog(
+                title = "Clean up the ADC order first",
+                tags$p(sprintf("ADC order%s %s %s made from %s and %s in Benchling.",
+                               if (length(dep) == 1L) "" else "s", paste(dep, collapse = ", "),
+                               if (length(dep) == 1L) "was" else "were", paste(ids, collapse = ", "),
+                               if (length(dep) == 1L) "is" else "are")),
+                tags$p("Its ADC lots link to this order's GenScript lots. Switch Type to ADC, clean that up, then come back.",
+                       class = "text-secondary", style = "font-size: 13px;"),
+                footer = modalButton("OK"), easyClose = TRUE))
+            return()
+        }
         msg <- if (length(ids) == 1L)
             sprintf("Are you sure you want to clean up order %s?", ids)
         else
@@ -714,7 +756,10 @@ server <- function(input, output, session) {
         done <- run_rv$order; kind <- run_rv$kind
         if (!(!is.na(ec) && ec == 0L)) {
             logfile <- write_error_log(kind, done, log_rv())
-            result_rv(list(kind = kind, ok = FALSE, order = done, logfile = logfile))
+            # The scripts exit with one "ERROR: ..." line; show it rather than only a log path.
+            reason <- utils::tail(grep("ERROR: ", log_rv(), value = TRUE, fixed = TRUE), 1)
+            result_rv(list(kind = kind, ok = FALSE, order = done, logfile = logfile,
+                           reason = sub("^.*?ERROR: ", "", reason, perl = TRUE)))
         } else if (is.null(result_rv()) || isTRUE(result_rv()$ok)) {
             result_rv(list(kind = kind, ok = TRUE, order = done))   # don't mask an earlier batch failure
         }
