@@ -1378,20 +1378,32 @@ server = function(input, output, session) {
                 )
             )
 
-            order_details_ui = tags$div(
+            manufacturer_ui = tags$div(
                 class="col-3",
-                tags$p("Order details",
+                tags$p("Manufacturer",
                        class="h5 text-primary fw-bold"),
                 selectInput("adc_manufacturer",
-                            "Manufacturer",
+                            "Select manufacturer",
                             choices = c("WuXi XDC"),
-                            width="100%"),
+                            width="100%")
+            )
+
+            gs_orders_ui = tags$div(
+                class="col-3",
+                tags$p("GenScript order",
+                       class="h5 text-primary fw-bold"),
                 selectizeInput("adc_gs_orders",
-                               "Made from GenScript order(s)",
+                               "Select source order(s)",
                                choices = gs_orders,
                                multiple = TRUE,
                                options = list(placeholder = "Select order(s)..."),
-                               width="100%"),
+                               width="100%")
+            )
+
+            tubes_ui = tags$div(
+                class="col-3",
+                tags$p("Tubes",
+                       class="h5 text-primary fw-bold"),
                 numericInput("adc_tubes_per_lot",
                              "Tubes per ADC lot",
                              value = 4,
@@ -1417,7 +1429,9 @@ server = function(input, output, session) {
             ui = tags$div(
                 id = "adc_main_contents2",
                 class="row",
-                order_details_ui,
+                manufacturer_ui,
+                gs_orders_ui,
+                tubes_ui,
                 adc_list_ui,
                 tags$div(
                     class="col-12",
