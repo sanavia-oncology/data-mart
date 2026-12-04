@@ -22,6 +22,13 @@ pages_dir = paste0(app_dir, "code/ui_pages")
 pages_r_scripts = list.files(pages_dir, full.names=TRUE, recursive=TRUE)
 for (fl in pages_r_scripts) source(fl)
 
+landing_dir = paste0(dirname(dirname(getwd())), "/landing-html-page")
+home_href = "/"
+if (dir.exists(landing_dir)) {
+    addResourcePath("home", landing_dir)
+    home_href = "home/index.html"
+}
+
 # build application page
 theme = bslib::bs_theme(version = 5,
                         navbar_bg = "rgba(0, 11, 140, 1)",
@@ -31,7 +38,7 @@ bslib::page_navbar(
 
     title = tagList(
         tags$a(
-            href = "/",
+            href = home_href,
             tags$img(
                 src = "img/sanavia_cream.png",
                 height = "40px",

@@ -6,6 +6,14 @@ library(DT)
 app_dir <- paste0(getwd(), "/")
 for (fl in list.files(paste0(app_dir, "code"), full.names = TRUE, recursive = TRUE)) source(fl)
 
+# The cards page is a file in the repo; served here so the logo can link to it.
+landing_dir <- file.path(dirname(dirname(getwd())), "landing-html-page")
+home_href <- "/"
+if (dir.exists(landing_dir)) {
+    addResourcePath("home", landing_dir)
+    home_href <- "home/index.html"
+}
+
 theme <- bslib::bs_theme(version = 5, navbar_bg = "rgba(0, 11, 140, 1)",
                          nav_link_font_size = "16px !important")
 
@@ -22,7 +30,7 @@ embed_creds_page <- function() {
 app_page <- function() bslib::page_navbar(
     tags$head(tags$style(HTML(".navbar .nav.navbar-nav { display: none !important; }"))),
     title = tagList(
-        tags$a(href = "/", style = "text-decoration: none;",
+        tags$a(href = home_href, style = "text-decoration: none;",
                tags$img(src = "img/sanavia_cream.png", height = "40px", style = "margin-right:8px;")),
         tags$a(href = "/",
                style = paste("color: rgba(255,255,255,0.92);", "text-decoration: none;",
