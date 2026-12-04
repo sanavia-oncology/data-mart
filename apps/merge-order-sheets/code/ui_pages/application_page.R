@@ -80,8 +80,17 @@ application_page = bslib::nav_panel(
             cursor: pointer;
             }
     
-            #data_path { 
-            color: #017BC2; 
+            #data_path {
+            color: #017BC2;
+            }
+
+            .input-group > .input-group-btn {
+            display: flex;
+            }
+
+            .input-group > .input-group-btn > .btn-file {
+            display: flex;
+            align-items: center;
             }
         ")
     ),
