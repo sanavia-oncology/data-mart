@@ -30,10 +30,13 @@ theme = bslib::bs_theme(version = 5,
 bslib::page_navbar(
 
     title = tagList(
-        tags$img(
-            src = "img/sanavia_cream.png",
-            height = "40px",
-            style = "margin-right:5px;"
+        tags$a(
+            href = "/",
+            tags$img(
+                src = "img/sanavia_cream.png",
+                height = "40px",
+                style = "margin-right:5px;"
+            )
         ),
         ""
     ),
