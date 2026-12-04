@@ -35,7 +35,6 @@ MANUFACTURER_DROPDOWN = "Manufacturer"
 DEFAULT_MANUFACTURER = "WuXi XDC"
 PAYLOAD_DROPDOWN = "ADC Payload"
 
-# Kept apart from the GenScript marker folder and status mirror.
 MARKER_FOLDER = "ADC Upload Markers"
 STATUS_MIRROR = "status-adc"
 
@@ -62,7 +61,6 @@ LOT_FIELDS: list[tuple[str, str, callable, bool]] = [
     ("Buffer",                "Diluent",                   empty_to_none, False),
 ]
 
-# Not lot fields themselves, but every row needs them to name and link the lot.
 IDENTITY_COLUMNS = ["payload", "Manufacturer", "source_gs_lot_no", "assembly_id_alias",
                     "merge_date"]
 
@@ -127,7 +125,6 @@ def lot_fields_for(row, tubes: list[dict], payload_id: str, source_lot_id: str,
     out[LOT_MANUFACTURER_FIELD] = manufacturer_id
     out[LOT_SHEET_FIELD] = sheet_blob_id
     out["Units (tubes)"] = len(tubes)
-    # A total over tubes of unknown volume would read as a measurement.
     if all(t["vol"] not in (None, "") for t in tubes):
         out["Volume (mL)"] = round(sum(float(t["vol"]) for t in tubes), 4)
     return out

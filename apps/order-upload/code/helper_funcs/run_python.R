@@ -10,8 +10,7 @@
 
 .spec <- function(cfg) ORDER_TYPES[[cfg$type %||% "genscript"]]
 
-# Status script args for these ids (marker-based; no CSV needed). `sources` (ADC only) are the
-# GenScript orders to re-check alongside, so the upload gate reads a fresh answer.
+# Status script args for these ids (marker-based; no CSV needed).
 .status_args <- function(ids, cfg, sources = character(0))
     c(.script(cfg, .spec(cfg)$status), as.vector(rbind("--order-id", ids)),
       if (length(sources)) as.vector(rbind("--source-order-id", sources)), "--env", cfg$env)

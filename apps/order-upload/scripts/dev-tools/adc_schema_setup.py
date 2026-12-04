@@ -38,7 +38,6 @@ TYPE_BY_TYPENAME = {
     "AttachmentLinkFieldDefinition":   "ATTACHMENT_LINK",
 }
 
-# Lots made from a Genscript Lot have no ADC parent.
 OPTIONAL = {"adc_lot": [LOT_ADC_FIELD]}
 
 # Archived fields only show up in the v2 schema, with v2 type names.
@@ -70,7 +69,6 @@ def new_fields(env: str, payload_dropdown_id: str) -> dict:
             text("ADC ID", "adc_id"),
             text("Antibody Name", "antibody_name"),
             decimal("Amount (mg)", "amount_mg"),
-            # Separate from "Purity by SEC-HPLC (%)": the manufacturer's sheet names no method.
             decimal("Purity (%)", "purity_percent"),
             # Text: WuXi reports these as "<0.27".
             text("FDRI (%)", "fdri_percent"),

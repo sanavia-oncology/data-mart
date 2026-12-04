@@ -1,7 +1,7 @@
 # Local mirror of each order's Benchling state, written by the python tools into
-# <app>/logs/status-<env>.json (genscript_status_cache.py); ADC orders keep status-adc-<env>.json.
-# A file read, so the table paints at startup without touching Benchling. Absent or unreadable ->
-# list(), i.e. every order reads No until a Refresh checks.
+# <app>/logs/status-<env>.json (genscript_status_cache.py). A file read, so the table paints
+# at startup without touching Benchling. Absent or unreadable -> list(), i.e. every order reads No
+# until a Refresh checks.
 
 status_cache_path <- function(cfg, type = cfg$type %||% "genscript")
     file.path(cfg$logs_dir, sprintf(ORDER_TYPES[[type]]$mirror, cfg$env))

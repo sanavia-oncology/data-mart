@@ -6,7 +6,6 @@ library(DT)
 app_dir <- paste0(getwd(), "/")
 for (fl in list.files(paste0(app_dir, "code"), full.names = TRUE, recursive = TRUE)) source(fl)
 
-# The cards page is a file in the repo; served here so the logo can link to it.
 landing_dir <- file.path(dirname(dirname(getwd())), "landing-html-page")
 home_href <- "/"
 if (dir.exists(landing_dir)) {

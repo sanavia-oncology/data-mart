@@ -50,7 +50,7 @@ scripts/gs_orders_sync_stop.command
 
 The agent runs an installed copy, so after any change to the start script re-run it on every Mac.
 
-`ADC_ORDERS_DIR` in `~/.env_data_mart_order_upload` adds the ADC orders folder: listed in the app, synced to `adc-orders/`.
+`ADC_ORDERS_DIR` in `~/.env_data_mart_order_upload` sets the ADC orders folder.
 
 ## More
 

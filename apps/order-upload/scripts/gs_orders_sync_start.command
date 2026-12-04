@@ -78,7 +78,6 @@ run_sync() {
             log "ERROR no key at $CREDS"
         else
             sync_one "$ROOT" "$PREFIX"
-            # ADC orders have their own folder and prefix; no folder set means none to sync
             if [[ -n "$ADC_ROOT" && ! -d "$ADC_ROOT" ]]; then
                 log "ERROR missing folder: $ADC_ROOT"
             elif [[ -n "$ADC_ROOT" ]]; then

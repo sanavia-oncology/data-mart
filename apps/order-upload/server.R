@@ -11,7 +11,6 @@ server <- function(input, output, session) {
     env_rv <- reactiveVal(cfg$env)
     # cfg is captured once, so the creds form updates this instead of needing a restart.
     orders_dir_rv <- reactiveVal(cfg$orders_dir)
-    # ADC orders sit in their own folder; with none set the app is GenScript-only, as before.
     adc_dir_rv <- reactiveVal(cfg$adc_orders_dir)
     type_rv    <- reactiveVal("genscript")
     is_adc     <- function() identical(isolate(type_rv()), "adc")
@@ -149,7 +148,6 @@ server <- function(input, output, session) {
         status_busy(FALSE)
     }
 
-    # GenScript orders the listed ADC orders were made from.
     source_orders <- function(df, ids = df$order_id) {
         if (is.null(df) || !nrow(df)) return(character(0))
         unique(unlist(lapply(df$csv_path[df$order_id %in% ids], adc_sources))) %||% character(0)
@@ -201,7 +199,6 @@ server <- function(input, output, session) {
     # Disk only: the orders folder + the status file. No Benchling.
     load_orders <- function() {
         df <- discover_orders(ecfg()$orders_dir)
-        # ADC only: the GenScript order(s) behind each sheet, read once per load for the table.
         if (is_adc()) df$made_from <- vapply(df$csv_path, function(p) paste(adc_sources(p), collapse = ", "),
                                              character(1), USE.NAMES = FALSE)
         orders_rv(df)
@@ -224,8 +221,7 @@ server <- function(input, output, session) {
         df <- load_orders()
         launch_status(if (nrow(df)) df$order_id else character(0))
     })
-    # Disk first, so the table is up as soon as the page is. With no mirror (fresh install, or an
-    # update wiped logs/) every row would read "No", so that one case checks Benchling straight away.
+    # Disk first, so the table is up as soon as the page is; with no mirror yet, check Benchling.
     if (!embed) isolate({
         df <- load_orders()
         if (!length(read_status_cache(ecfg())))
@@ -272,8 +268,6 @@ server <- function(input, output, session) {
         list(up = up, not = not)
     })
 
-    # ADC only: GenScript orders the selected not-yet-uploaded orders need that this tenant lacks.
-    # An ADC lot links to a GenScript lot, so its GenScript order has to be uploaded first.
     missing_sources <- reactive({
         mirror_tick()
         if (!identical(type_rv(), "adc")) return(character(0))
@@ -532,8 +526,6 @@ server <- function(input, output, session) {
         queue_rv(ids); start_next()
     }, ignoreInit = TRUE)
 
-    # ADC orders in Benchling that were made from these GenScript orders, by the local files. The
-    # clean-up script asks the tenant the same question, so a stale mirror can't get past it.
     dependent_adc <- function(ids) {
         adc_dir <- adc_dir_rv() %||% ""
         if (is_adc() || !nzchar(adc_dir)) return(character(0))
@@ -579,7 +571,6 @@ server <- function(input, output, session) {
         ))
     }, ignoreInit = TRUE)
 
-    # Same reset as a tenant switch: the table, the statuses and the selection all belong to one type.
     observeEvent(input$order_type, {
         to <- input$order_type
         if (identical(to, type_rv())) return()
@@ -593,7 +584,6 @@ server <- function(input, output, session) {
         sync_ok(TRUE); sync_fail(NULL)
         selected_rv(character(0)); session$sendCustomMessage("clearSel", list())
         result_rv(NULL)
-        # A freezer picked for one type is the wrong place for the other; make the user choose again.
         updateSelectizeInput(session, "upload_location", selected = "")
         df <- load_orders()
         if (!length(read_status_cache(ecfg())))
@@ -694,7 +684,6 @@ server <- function(input, output, session) {
             removeModal()
             orders_dir_rv(orders)
             adc_dir_rv(adc)
-            # The ADC folder was cleared while its orders were on screen: fall back to GenScript.
             if (!nzchar(adc) && is_adc()) {
                 type_rv("genscript"); status_rv(list())
                 updateSelectInput(session, "order_type", selected = "genscript")
@@ -756,7 +745,6 @@ server <- function(input, output, session) {
         done <- run_rv$order; kind <- run_rv$kind
         if (!(!is.na(ec) && ec == 0L)) {
             logfile <- write_error_log(kind, done, log_rv())
-            # The scripts exit with one "ERROR: ..." line; show it rather than only a log path.
             reason <- utils::tail(grep("ERROR: ", log_rv(), value = TRUE, fixed = TRUE), 1)
             result_rv(list(kind = kind, ok = FALSE, order = done, logfile = logfile,
                            reason = sub("^.*?ERROR: ", "", reason, perl = TRUE)))

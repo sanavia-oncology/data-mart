@@ -207,7 +207,6 @@ def main() -> int:
         raise
 
     log(stage, f"{len(df)} ADC lot(s) / {len(flat)} tube(s) uploaded")
-    # Last, so a marker only ever stands for a finished push; a failed write doesn't undo the upload.
     try:
         mid = write_marker(benchling, order_id, env, MARKER_FOLDER)
         set_state(env, order_id, "complete", STATUS_MIRROR)

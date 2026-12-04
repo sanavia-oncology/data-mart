@@ -42,7 +42,6 @@ app_env_write <- function(updates) {
     write_env_file(path, merged)
 }
 
-# What differs between order types: the scripts the app runs and the status mirror they keep.
 ORDER_TYPES <- list(
     genscript = list(upload = "genscript_order_uploader.py", cleanup = "dev-tools/cleanup_run.py",
                      status = "genscript_status.py", mirror = "status-%s.json"),
@@ -62,7 +61,7 @@ build_cfg <- function(app_dir) {
     list(
         app_dir     = app_dir,                             # .env + venv live here (python cwd)
         orders_dir  = getv("GS_ORDERS_DIR"),
-        adc_orders_dir = getv("ADC_ORDERS_DIR"),               # unset = no ADC orders in the app
+        adc_orders_dir = getv("ADC_ORDERS_DIR"),
         type        = "genscript",
         scripts_dir = file.path(app_dir, "scripts"),
         logs_dir    = file.path(app_dir, "logs"),          # error logs + the status mirror

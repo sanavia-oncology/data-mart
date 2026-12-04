@@ -36,7 +36,6 @@ discover_orders <- function(orders_dir, date_source = order_date_from_filename) 
     out[!duplicated(out$order_id), , drop = FALSE]
 }
 
-# GenScript order(s) an ADC merged sheet was made from, read off its source lot numbers.
 adc_sources <- function(csv_path) {
     df <- tryCatch(utils::read.csv(csv_path, check.names = FALSE, colClasses = "character"),
                    error = function(e) NULL)
