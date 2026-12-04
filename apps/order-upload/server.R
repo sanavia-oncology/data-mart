@@ -283,7 +283,7 @@ server <- function(input, output, session) {
     })
 
     no_orders_msg <- function() if (identical(type_rv(), "adc"))
-        "No ADC orders found. Merge one in Merge Order Sheets, or set the ADC orders folder in Set App Credentials."
+        "No ADC orders found. Merge one in the Order Sheets app (ADC Orders tab), or set the ADC orders folder in Set App Credentials."
     else "No orders found. Set the orders folder in Set App Credentials."
 
     output$sidebar_status <- renderUI({

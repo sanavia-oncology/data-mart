@@ -95,8 +95,8 @@ application_page = bslib::nav_panel(
         ")
     ),
           
-    title = "Order Sheets",
-    page_banner("Merge Order Sheets"),
+    title = "GenScript Orders",
+    page_banner("Merge GenScript Order Sheets"),
     
     app_card
 )
