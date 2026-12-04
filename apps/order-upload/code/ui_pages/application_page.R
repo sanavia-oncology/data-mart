@@ -10,9 +10,14 @@ main_contents <- tags$div(
             tags$p("Orders", class = "h5 text-primary fw-bold", style = "margin-bottom: 2px;"),
             tags$p("Click an order to upload it to Benchling or clean it up.",
                    class = "text-secondary", style = "font-size: 13px;"),
-            tags$div(id = "uploaded_wrap", style = "display: none;",
-                fluidRow(column(6, selectInput("uploaded", "Uploaded",
-                                               c("All", "Yes", "No", "Failed"))))),
+            # Type sits outside uploaded_wrap: that one hides with an empty table, and an order type
+            # with no orders yet must still be switchable.
+            fluidRow(
+                column(6, tags$div(id = "uploaded_wrap", style = "display: none;",
+                                   selectInput("uploaded", "Uploaded", c("All", "Yes", "No", "Failed")))),
+                column(6, tags$div(id = "type_wrap", style = "display: none;",
+                                   selectInput("order_type", "Type",
+                                               c(GenScript = "genscript", ADC = "adc"))))),
             DT::DTOutput("orders_table")
         ),
         tags$div(
@@ -103,8 +108,8 @@ application_page <- bslib::nav_panel(
         #main_contents_col1 .dataTables_filter { float: right; margin-top: 4px; }
         #main_contents_col1 .dataTables_filter label { font-size: 13px; margin-bottom: 0; }
         #main_contents_col1 .dataTables_filter input { font-size: 13px; margin-left: 6px; }
-        #uploaded_wrap .form-select { max-width: 240px; font-size: 13px; }
-        #uploaded_wrap .control-label { font-size: 13px; margin-bottom: 2px; }
+        #uploaded_wrap .form-select, #type_wrap .form-select { max-width: 240px; font-size: 13px; }
+        #uploaded_wrap .control-label, #type_wrap .control-label { font-size: 13px; margin-bottom: 2px; }
     ")),
     tags$script(HTML("
         Shiny.addCustomMessageHandler('toggleBtn', function(m){ var b=document.getElementById(m.id); if(b) b.disabled=m.disable; });

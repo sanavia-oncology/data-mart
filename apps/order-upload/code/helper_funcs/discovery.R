@@ -35,3 +35,12 @@ discover_orders <- function(orders_dir, date_source = order_date_from_filename) 
     # A re-merge lands under the month it ran in, so one order can exist twice — keep the newest.
     out[!duplicated(out$order_id), , drop = FALSE]
 }
+
+# GenScript order(s) an ADC merged sheet was made from, read off its source lot numbers.
+adc_sources <- function(csv_path) {
+    df <- tryCatch(utils::read.csv(csv_path, check.names = FALSE, colClasses = "character"),
+                   error = function(e) NULL)
+    v <- if (is.null(df)) NULL else df[["source_gs_lot_no"]]
+    v <- unique(sub("-.*$", "", trimws(v[!is.na(v)])))
+    v[nzchar(v)]
+}

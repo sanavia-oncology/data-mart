@@ -14,7 +14,7 @@ embed_creds_page <- function() {
     bslib::page_fluid(
         theme = theme,
         tags$div(class = "p-3",
-                 creds_fields(creds_read(), app_env_get("GS_ORDERS_DIR")),
+                 creds_fields(creds_read(), app_env_get("GS_ORDERS_DIR"), app_env_get("ADC_ORDERS_DIR")),
                  actionButton("creds_save", "Save", class = "btn-primary"))
     )
 }

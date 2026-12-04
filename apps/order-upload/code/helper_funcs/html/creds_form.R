@@ -1,7 +1,13 @@
 # Shared by the in-app modal and the ?embed=creds page, so the two can't drift apart.
 
-creds_fields <- function(cur, orders_value) {
+creds_fields <- function(cur, orders_value, adc_value = "") {
     ph <- function(k) if (k %in% names(cur)) "already set — leave blank to keep" else ""
+    folder <- function(id, label, value) tagList(
+        tags$label(label, class = "control-label", `for` = id),
+        tags$div(class = "d-flex gap-2 align-items-center",
+                 tags$div(style = "flex: 1 1 auto;", textInput(id, NULL, value = value, width = "100%")),
+                 tags$div(style = "flex: 0 0 auto; margin-bottom: 15px;",
+                          actionButton(paste0(id, "_pick"), "Choose…", class = "btn-outline-secondary"))))
     tagList(
         textInput("cr_test_url", "Test tenant URL",
                   value = creds_get(cur, "BENCHLING_TEST_TENANT_URL"), width = "100%"),
@@ -12,12 +18,8 @@ creds_fields <- function(cur, orders_value) {
         passwordInput("cr_prod_key", "Prod API key",
                       placeholder = ph("BENCHLING_PROD_API_KEY"), width = "100%"),
         tags$hr(),
-        # Lands in the app env file, not the creds file — it's config, not a secret.
-        tags$label("Orders folder", class = "control-label", `for` = "cr_orders"),
-        tags$div(class = "d-flex gap-2 align-items-center",
-                 tags$div(style = "flex: 1 1 auto;",
-                          textInput("cr_orders", NULL, value = orders_value, width = "100%")),
-                 tags$div(style = "flex: 0 0 auto; margin-bottom: 15px;",
-                          actionButton("cr_orders_pick", "Choose…", class = "btn-outline-secondary")))
+        # Land in the app env file, not the creds file — they're config, not secrets.
+        folder("cr_orders", "Orders folder", orders_value),
+        folder("cr_adc_orders", "ADC orders folder (optional)", adc_value)
     )
 }

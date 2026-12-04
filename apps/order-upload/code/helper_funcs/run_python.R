@@ -8,9 +8,13 @@
 # Pin the status mirror's dir explicitly rather than leaning on the tools' <cwd>/logs default.
 .penv <- function(cfg) c("current", GENSCRIPT_LOGS_DIR = cfg$logs_dir)
 
-# genscript_status.py args for these ids (marker-based; no CSV needed).
-.status_args <- function(ids, cfg) c(.script(cfg, "genscript_status.py"),
-                                     as.vector(rbind("--order-id", ids)), "--env", cfg$env)
+.spec <- function(cfg) ORDER_TYPES[[cfg$type %||% "genscript"]]
+
+# Status script args for these ids (marker-based; no CSV needed). `sources` (ADC only) are the
+# GenScript orders to re-check alongside, so the upload gate reads a fresh answer.
+.status_args <- function(ids, cfg, sources = character(0))
+    c(.script(cfg, .spec(cfg)$status), as.vector(rbind("--order-id", ids)),
+      if (length(sources)) as.vector(rbind("--source-order-id", sources)), "--env", cfg$env)
 
 # Synchronous: one call -> named list {state, uploaded}; list() on failure. Only the fallback for
 # when a finished run left nothing in the mirror (see status_cache.R).
@@ -37,7 +41,8 @@ py_status <- function(ids, cfg) {
          outfile = outfile)
 }
 
-py_status_async    <- function(ids, cfg) .py_async(.status_args(ids, cfg), cfg)
+py_status_async    <- function(ids, cfg, sources = character(0))
+    .py_async(.status_args(ids, cfg, sources), cfg)
 
 # The connection pill. write = TRUE also proves the key can push, not just read.
 py_ping_async <- function(cfg, write = TRUE)
@@ -70,9 +75,9 @@ py_locations_collect <- function(lp) {
 # pipe (the uploader's log() doesn't flush); stderr folded into stdout to keep order.
 py_run_async <- function(kind, order, cfg, location = NULL) {
     spec <- switch(kind,
-        upload  = c(.script(cfg, "genscript_order_uploader.py"), "--csv", order$csv_path,
+        upload  = c(.script(cfg, .spec(cfg)$upload), "--csv", order$csv_path,
                     "--location", location, "--env", cfg$env),
-        cleanup = c(.script(cfg, "dev-tools/cleanup_run.py"), "--order-id", order$order_id,
+        cleanup = c(.script(cfg, .spec(cfg)$cleanup), "--order-id", order$order_id,
                     "--env", cfg$env, "--yes"),
         stop("unknown kind: ", kind))
     processx::process$new(cfg$py, c("-u", spec), wd = cfg$app_dir, env = .penv(cfg),

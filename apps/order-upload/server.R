@@ -11,8 +11,13 @@ server <- function(input, output, session) {
     env_rv <- reactiveVal(cfg$env)
     # cfg is captured once, so the creds form updates this instead of needing a restart.
     orders_dir_rv <- reactiveVal(cfg$orders_dir)
-    ecfg   <- function() modifyList(cfg, list(env = isolate(env_rv()),
-                                              orders_dir = isolate(orders_dir_rv())))
+    # ADC orders sit in their own folder; with none set the app is GenScript-only, as before.
+    adc_dir_rv <- reactiveVal(cfg$adc_orders_dir)
+    type_rv    <- reactiveVal("genscript")
+    is_adc     <- function() identical(isolate(type_rv()), "adc")
+    ecfg   <- function() modifyList(cfg, list(
+        env = isolate(env_rv()), type = isolate(type_rv()),
+        orders_dir = isolate(if (is_adc()) adc_dir_rv() else orders_dir_rv())))
 
     orders_rv    <- reactiveVal(NULL)
     status_rv    <- reactiveVal(list())
@@ -23,6 +28,7 @@ server <- function(input, output, session) {
     status_busy  <- reactiveVal(FALSE)          # TRUE while the async Benchling sync runs
     sync_ok      <- reactiveVal(TRUE)   # FALSE after a failed sync: the cache can't prove upload state
     sync_fail    <- reactiveVal(NULL)   # why, in words the sidebar can show; NULL while sync_ok
+    mirror_tick  <- reactiveVal(0)      # bumped when python may have rewritten a status mirror
     run_rv       <- reactiveValues(running = FALSE, order = NULL, kind = NULL, started = NULL, location = NULL)
     current_proc <- NULL   # plain var: must survive the poll's invalidations
     ping_proc    <- NULL   # plain var: the async key check behind the connection pill
@@ -143,11 +149,18 @@ server <- function(input, output, session) {
         status_busy(FALSE)
     }
 
+    # GenScript orders the listed ADC orders were made from.
+    source_orders <- function(df, ids = df$order_id) {
+        if (is.null(df) || !nrow(df)) return(character(0))
+        unique(unlist(lapply(df$csv_path[df$order_id %in% ids], adc_sources))) %||% character(0)
+    }
+
     # Background sync; the poll observe below folds the result in. Nothing waits on it.
     launch_status <- function(ids) {
         cancel_status()
         if (!length(ids)) return()
-        status_proc <<- tryCatch(py_status_async(ids, ecfg()),
+        srcs <- if (is_adc()) source_orders(isolate(orders_rv())) else character(0)
+        status_proc <<- tryCatch(py_status_async(ids, ecfg(), srcs),
                                  error = function(e) { sync_fail(launch_error("Benchling check", e)); NULL })
         if (is.null(status_proc)) sync_ok(FALSE)
         status_busy(!is.null(status_proc))
@@ -227,6 +240,7 @@ server <- function(input, output, session) {
         status_proc <<- NULL
         if (identical(code, 0L) && length(st)) {
             apply_states(st)
+            mirror_tick(isolate(mirror_tick()) + 1)
             sync_ok(TRUE); sync_fail(NULL)
         } else {
             msg <- sync_error_msg(code, err)
@@ -250,11 +264,24 @@ server <- function(input, output, session) {
         list(up = up, not = not)
     })
 
+    # ADC only: GenScript orders the selected not-yet-uploaded orders need that this tenant lacks.
+    # An ADC lot links to a GenScript lot, so its GenScript order has to be uploaded first.
+    missing_sources <- reactive({
+        mirror_tick()
+        if (!identical(type_rv(), "adc")) return(character(0))
+        srcs <- source_orders(orders_rv(), selected_split()$not)
+        gs <- read_status_cache(ecfg(), "genscript")
+        srcs[!vapply(srcs, function(i) identical(order_state(gs[[i]]), "complete"), logical(1))]
+    })
+
+    no_orders_msg <- function() if (identical(type_rv(), "adc"))
+        "No ADC orders found. Merge one in Merge Order Sheets, or set the ADC orders folder in Set App Credentials."
+    else "No orders found. Set the orders folder in Set App Credentials."
+
     output$sidebar_status <- renderUI({
         df <- orders_rv(); st <- status_rv()
         if (is.null(df) || !nrow(df))
-            return(tags$p("No orders found. Set the orders folder in Set App Credentials.",
-                          class = "text-secondary", style = "font-size: 13px;"))
+            return(tags$p(no_orders_msg(), class = "text-secondary", style = "font-size: 13px;"))
         n_up   <- sum(vapply(df$order_id, function(i) identical(order_state(st[[i]]), "complete"), logical(1)))
         n_fail <- sum(vapply(df$order_id, function(i) identical(order_state(st[[i]]), "partial"),  logical(1)))
         if (!sync_ok())
@@ -312,7 +339,7 @@ server <- function(input, output, session) {
     # the search box and the current page survive them.
     output$orders_table = DT::renderDataTable({
         if (is.null(orders_rv()) || !nrow(orders_rv()))
-            return(DT::datatable(data.frame(Message = "No orders found — set the orders folder in Set App Credentials."),
+            return(DT::datatable(data.frame(Message = no_orders_msg()),
                                  rownames = FALSE, options = list(dom = "t", paging = FALSE)))
         # OS-style selection via the Select extension: single click = one row, Cmd/Ctrl = toggle,
         # Shift = range. DT's own selection is off; we push the selected order ids to Shiny ourselves.
@@ -397,7 +424,22 @@ server <- function(input, output, session) {
                            class = "text-secondary", style = "font-size: 12px; margin: 2px 0 0;")
             )
         }
-        tagList(body, syncing)
+        src_note <- if (identical(type_rv(), "adc")) {
+            miss <- missing_sources()
+            made <- source_orders(orders_rv(), ids)
+            tagList(
+                if (length(made))
+                    tags$p(sprintf("Made from GenScript order%s %s.", if (length(made) == 1L) "" else "s",
+                                   paste(made, collapse = ", ")),
+                           class = "text-secondary", style = "font-size: 13px; margin-bottom: 4px;"),
+                if (length(miss))
+                    tags$p(sprintf("GenScript order%s %s %s not uploaded on this tenant. Upload %s first (Type: GenScript), then Refresh here.",
+                                   if (length(miss) == 1L) "" else "s", paste(miss, collapse = ", "),
+                                   if (length(miss) == 1L) "is" else "are",
+                                   if (length(miss) == 1L) "it" else "them"),
+                           class = "text-danger", style = "font-size: 13px;"))
+        }
+        tagList(body, src_note, syncing)
     })
     # No live log stream — just a plain status: a "working" note while running, then a finished
     # line (in the order-ID font) on success, or an error note pointing at the log file on failure.
@@ -435,13 +477,15 @@ server <- function(input, output, session) {
         running <- isTRUE(run_rv$running); syncing <- isTRUE(status_busy())
         sp <- selected_split(); n_not <- length(sp$not); n_up <- length(sp$up)
         pure_upload <- n_not > 0L && n_up == 0L
+        blocked <- length(missing_sources()) > 0L
+        session$sendCustomMessage("showEl", list(id = "type_wrap", show = nzchar(adc_dir_rv() %||% "")))
         updateActionButton(session, "upload_btn",  label = if (n_not > 1L) sprintf("Upload %d", n_not) else "Upload")
         updateActionButton(session, "cleanup_btn", label = if (n_up  > 1L) sprintf("Clean up %d", n_up) else "Clean up")
         session$sendCustomMessage("showEl", list(id = "uploaded_wrap", show = !is.null(orders_rv()) && nrow(orders_rv()) > 0))
         session$sendCustomMessage("showEl", list(id = "loc_wrap",    show = pure_upload))
         session$sendCustomMessage("showEl", list(id = "upload_btn",  show = pure_upload))
         session$sendCustomMessage("showEl", list(id = "cleanup_wrap", show = n_up > 0L && !running && !syncing))
-        session$sendCustomMessage("toggleBtn", list(id = "upload_btn",  disable = running || syncing || !pure_upload || !isTruthy(input$upload_location)))
+        session$sendCustomMessage("toggleBtn", list(id = "upload_btn",  disable = running || syncing || !pure_upload || blocked || !isTruthy(input$upload_location)))
         session$sendCustomMessage("toggleBtn", list(id = "refresh",     disable = running || syncing))
     })
 
@@ -465,6 +509,7 @@ server <- function(input, output, session) {
         if (isTRUE(run_rv$running)) return()
         ids <- selected_split()$not; if (!length(ids)) return()
         if (!isTruthy(input$upload_location)) return()   # button is disabled without a location anyway
+        if (length(missing_sources())) return()
         result_rv(NULL)
         run_rv$kind <- "upload"; run_rv$location <- input$upload_location
         queue_rv(ids); start_next()
@@ -481,7 +526,8 @@ server <- function(input, output, session) {
         showModal(modalDialog(
             title = "Clean up order?",
             tags$p(msg),
-            tags$p("This archives its lots, containers, boxes, and sequences in Benchling. The app can't undo it.",
+            tags$p(if (is_adc()) "This archives its ADC lots, containers and boxes in Benchling; GenScript lots are left alone. The app can't undo it."
+                   else "This archives its lots, containers, boxes, and sequences in Benchling. The app can't undo it.",
                    class = "text-secondary", style = "font-size: 13px;"),
             footer = tagList(
                 modalButton("Cancel"),
@@ -489,6 +535,25 @@ server <- function(input, output, session) {
             ),
             easyClose = TRUE
         ))
+    }, ignoreInit = TRUE)
+
+    # Same reset as a tenant switch: the table, the statuses and the selection all belong to one type.
+    observeEvent(input$order_type, {
+        to <- input$order_type
+        if (identical(to, type_rv())) return()
+        if (isTRUE(run_rv$running) || !nzchar(adc_dir_rv() %||% "")) {
+            updateSelectInput(session, "order_type", selected = type_rv())
+            return()
+        }
+        cancel_status()
+        type_rv(to)
+        status_rv(list())
+        sync_ok(TRUE); sync_fail(NULL)
+        selected_rv(character(0)); session$sendCustomMessage("clearSel", list())
+        result_rv(NULL)
+        df <- load_orders()
+        if (!length(read_status_cache(ecfg())))
+            launch_status(if (nrow(df)) df$order_id else character(0))
     }, ignoreInit = TRUE)
 
     reset_env_radio <- function() updateRadioButtons(session, "env_choice", selected = env_rv())
@@ -547,7 +612,7 @@ server <- function(input, output, session) {
             title = "Set App Credentials",
             tags$p(sprintf("Stored in %s, outside the repo, so recloning never destroys them.",
                            CREDS_FILE), class = "text-secondary", style = "font-size: 13px;"),
-            creds_fields(cur, isolate(orders_dir_rv())),
+            creds_fields(cur, isolate(orders_dir_rv()), isolate(adc_dir_rv())),
             footer = tagList(modalButton("Cancel"),
                              actionButton("creds_save", "Save", class = "btn-primary")),
             easyClose = TRUE
@@ -568,19 +633,28 @@ server <- function(input, output, session) {
     observeEvent(input$creds_save, {
         typed  <- trimws(input$cr_orders %||% "")
         orders <- if (nzchar(typed)) path.expand(typed) else ""
+        typed_adc <- trimws(input$cr_adc_orders %||% "")
+        adc    <- if (nzchar(typed_adc)) path.expand(typed_adc) else ""
         res <- tryCatch({
             # Checked before anything is written, so a typo can't half-save the form.
             if (nzchar(orders) && !dir.exists(orders)) stop("orders folder not found: ", typed)
+            if (nzchar(adc) && !dir.exists(adc)) stop("ADC orders folder not found: ", typed_adc)
             creds_write(list(BENCHLING_TEST_TENANT_URL = input$cr_test_url,
                              BENCHLING_TEST_API_KEY    = input$cr_test_key,
                              BENCHLING_PROD_TENANT_URL = input$cr_prod_url,
                              BENCHLING_PROD_API_KEY    = input$cr_prod_key))
-            app_env_write(list(GS_ORDERS_DIR = orders))
+            app_env_write(list(GS_ORDERS_DIR = orders, ADC_ORDERS_DIR = adc))
             TRUE
         }, error = function(e) conditionMessage(e))
         if (isTRUE(res)) {
             removeModal()
             orders_dir_rv(orders)
+            adc_dir_rv(adc)
+            # The ADC folder was cleared while its orders were on screen: fall back to GenScript.
+            if (!nzchar(adc) && is_adc()) {
+                type_rv("genscript"); status_rv(list())
+                updateSelectInput(session, "order_type", selected = "genscript")
+            }
             if (embed) {
                 showNotification("Saved. Reload Order Upload to pick up the change.", type = "message")
             } else {
@@ -594,9 +668,11 @@ server <- function(input, output, session) {
 
     # A browser folder picker can't return an absolute path, and R here runs on the user's own Mac.
     pick_rv <- reactiveVal(NULL)   # reactive, so launching the process wakes the poll below
-    observeEvent(input$cr_orders_pick, {
+    pick_target <- "cr_orders"     # plain var: the field the open picker answers to
+    start_pick <- function(field) {
         if (!is.null(pick_rv())) return()
-        cur <- trimws(input$cr_orders %||% "")
+        pick_target <<- field
+        cur <- trimws(input[[field]] %||% "")
         loc <- if (nzchar(cur) && dir.exists(cur)) sprintf(' default location (POSIX file "%s")', cur) else ""
         # Bare `activate` targets osascript itself; System Events would trigger an automation prompt.
         args <- c("-e", "activate",
@@ -605,7 +681,9 @@ server <- function(input, output, session) {
                          error = function(e) NULL))
         if (is.null(pick_rv()))
             showNotification("Could not open the folder picker.", type = "error", duration = 10)
-    }, ignoreInit = TRUE)
+    }
+    observeEvent(input$cr_orders_pick, start_pick("cr_orders"), ignoreInit = TRUE)
+    observeEvent(input$cr_adc_orders_pick, start_pick("cr_adc_orders"), ignoreInit = TRUE)
 
     observe({
         p <- pick_rv()
@@ -615,7 +693,7 @@ server <- function(input, output, session) {
         out <- tryCatch(trimws(paste(p$read_all_output_lines(), collapse = "")), error = function(e) "")
         if (!nzchar(out)) return()                       # cancel exits non-zero with no stdout
         if (nchar(out) > 1L) out <- sub("/$", "", out)   # `choose folder` returns a trailing slash
-        updateTextInput(session, "cr_orders", value = out)
+        updateTextInput(session, pick_target, value = out)
     })
 
     observeEvent(input$cleanup_confirm, {
@@ -641,6 +719,7 @@ server <- function(input, output, session) {
         current_proc <<- NULL
         run_rv$running <- FALSE
         if (!is.null(done)) refresh_one_status(done)
+        mirror_tick(isolate(mirror_tick()) + 1)
         start_next()   # advance to the next order in the batch (no-op if queue empty)
     }
 
