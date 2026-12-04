@@ -1,6 +1,6 @@
 """Add the ADC lot fields and dropdown options to a tenant's ADC schemas. Idempotent.
 
-Usage: python scripts/dev-tools/adc_schema_setup.py --env test [--dry-run]
+Usage: python scripts/dev-tools/adc_schema_setup.py --env test|prod [--dry-run]
 """
 
 import argparse
@@ -211,9 +211,6 @@ def main() -> int:
     p.add_argument("--env", choices=["test", "prod"], default="test")
     p.add_argument("--dry-run", action="store_true", help="Print the changes, write nothing.")
     args = p.parse_args()
-    if args.env == "prod":
-        sys.exit("ERROR: prod schema changes are not enabled in this script yet")
-
     load_dotenv()
     url = os.environ.get(f"BENCHLING_{args.env.upper()}_TENANT_URL")
     key = os.environ.get(f"BENCHLING_{args.env.upper()}_API_KEY")
