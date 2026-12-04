@@ -3,6 +3,7 @@ EXPECTED_ACCOUNT="503972965207"
 PROFILE="${AWS_PROFILE:-antibody-explorer}"
 REGION="us-east-1"
 S3_PREFIX="genscript-orders/"
+ADC_S3_PREFIX="adc-orders/"
 CREDS_FILE="$HOME/.order-upload/aws-creds"
 
 resolve_env() {
@@ -23,7 +24,7 @@ require_sso() {
     [[ "$got" == "$EXPECTED_ACCOUNT" ]] || { echo "wrong AWS account $got, expected $EXPECTED_ACCOUNT" >&2; exit 1; }
 }
 
-# add-only under our prefix: Put + List there, no Get/Delete, nothing outside it; bucket versioning keeps overwritten copies
+# add-only under our prefixes: Put + List there, no Get/Delete, nothing outside them; bucket versioning keeps overwritten copies
 policy_json() {
     cat <<JSON
 {
@@ -33,14 +34,14 @@ policy_json() {
       "Sid": "UploadOrders",
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:AbortMultipartUpload"],
-      "Resource": "arn:aws:s3:::${BUCKET}/${S3_PREFIX}*"
+      "Resource": ["arn:aws:s3:::${BUCKET}/${S3_PREFIX}*", "arn:aws:s3:::${BUCKET}/${ADC_S3_PREFIX}*"]
     },
     {
       "Sid": "ListOrdersForDeltaSync",
       "Effect": "Allow",
       "Action": "s3:ListBucket",
       "Resource": "arn:aws:s3:::${BUCKET}",
-      "Condition": { "StringLike": { "s3:prefix": "${S3_PREFIX}*" } }
+      "Condition": { "StringLike": { "s3:prefix": ["${S3_PREFIX}*", "${ADC_S3_PREFIX}*"] } }
     }
   ]
 }

@@ -10,14 +10,17 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 COPY="$STATE/gs_orders_sync.command"
 LOG="$LOGS/gs_orders_sync.log"
 
-# env file: GS_ORDERS_DIR, optional GS_ORDERS_SYNC_INTERVAL / GS_ORDERS_AWS_CREDS_FILE / AWS_PROFILE; the creds file names its own bucket
+# env file: GS_ORDERS_DIR, optional ADC_ORDERS_DIR / GS_ORDERS_SYNC_INTERVAL / GS_ORDERS_AWS_CREDS_FILE / AWS_PROFILE; the creds file names its own bucket
 load_config() {
+    unset ADC_ORDERS_DIR   # optional, so a line removed from the env file must stop its sync
     set -a; . "$ENV_FILE"; set +a
     CREDS="${GS_ORDERS_AWS_CREDS_FILE:-$STATE/aws-creds}"; CREDS="${CREDS/#\~/$HOME}"
     if [[ -z "${AWS_PROFILE:-}" && -f "$CREDS" ]]; then set -a; . "$CREDS"; set +a; fi
     ROOT="${GS_ORDERS_DIR:-}"; ROOT="${ROOT/#\~/$HOME}"; ROOT="${ROOT%/}"
     BUCKET="${GS_ORDERS_S3_BUCKET:-sanavia-experiment-raw-data}"
     PREFIX="${GS_ORDERS_S3_PREFIX-genscript-orders/}"
+    ADC_ROOT="${ADC_ORDERS_DIR:-}"; ADC_ROOT="${ADC_ROOT/#\~/$HOME}"; ADC_ROOT="${ADC_ROOT%/}"
+    ADC_PREFIX="${ADC_ORDERS_S3_PREFIX:-adc-orders/}"
     INTERVAL="${GS_ORDERS_SYNC_INTERVAL:-30}"
     case "$INTERVAL" in ''|*[^0-9]*) INTERVAL=30 ;; esac
     export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
@@ -42,6 +45,20 @@ run_sync() {
 
     CHILD=""
     trap 'kill -KILL "$CHILD" 2>/dev/null; rm -f "$STATE/gs_orders_sync.pid"; log "stopped"; exit 0' INT TERM
+
+    sync_one() {   # folder, prefix
+        local args=(s3 sync "$1" "s3://$BUCKET/$2"
+                    --no-progress --only-show-errors "${EXCLUDES[@]}"
+                    --cli-connect-timeout 10 --cli-read-timeout 120)
+        # never --delete: a local wipe must not reach the bucket
+        if printf '%s\n' "${args[@]}" | grep -qx -- "--delete"; then
+            log "REFUSING: --delete present in sync args"; return
+        fi
+        aws "${args[@]}" >>"$LOG" 2>&1 &   # backgrounded so a signal reaches us mid-transfer
+        CHILD=$!
+        if wait "$CHILD"; then log "ok $1"; else log "ERROR sync failed: $1"; fi
+        CHILD=""
+    }
     echo $$ > "$STATE/gs_orders_sync.pid"
     log "--- start (pid $$)"
 
@@ -60,17 +77,12 @@ run_sync() {
         elif [[ -z "${AWS_PROFILE:-}" && ! -f "$CREDS" ]]; then
             log "ERROR no key at $CREDS"
         else
-            args=(s3 sync "$ROOT" "s3://$BUCKET/$PREFIX"
-                  --no-progress --only-show-errors "${EXCLUDES[@]}"
-                  --cli-connect-timeout 10 --cli-read-timeout 120)
-            # never --delete: a local wipe must not reach the bucket
-            if printf '%s\n' "${args[@]}" | grep -qx -- "--delete"; then
-                log "REFUSING: --delete present in sync args"
-            else
-                aws "${args[@]}" >>"$LOG" 2>&1 &   # backgrounded so a signal reaches us mid-transfer
-                CHILD=$!
-                if wait "$CHILD"; then log "ok $ROOT"; else log "ERROR sync failed: $ROOT"; fi
-                CHILD=""
+            sync_one "$ROOT" "$PREFIX"
+            # ADC orders have their own folder and prefix; no folder set means none to sync
+            if [[ -n "$ADC_ROOT" && ! -d "$ADC_ROOT" ]]; then
+                log "ERROR missing folder: $ADC_ROOT"
+            elif [[ -n "$ADC_ROOT" ]]; then
+                sync_one "$ADC_ROOT" "$ADC_PREFIX"
             fi
         fi
 
@@ -140,5 +152,6 @@ launchctl kickstart -k "gui/$UID/$LABEL" 2>/dev/null || true   # bootstrap alone
 
 print "syncing: $ROOT"
 print "     to: s3://$BUCKET/$PREFIX"
+if [[ -n "$ADC_ROOT" ]]; then print "syncing: $ADC_ROOT\n     to: s3://$BUCKET/$ADC_PREFIX"; fi
 print "\nlog:  $LOG"
 print "stop: gs_orders_sync_stop.command"
