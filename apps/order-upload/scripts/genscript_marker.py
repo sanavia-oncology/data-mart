@@ -15,23 +15,23 @@ from benchling_sdk.models import FolderCreate, FoldersArchiveReason
 MARKER_FOLDER_NAME = "GenScript Upload Markers"
 PROBE_PREFIX = "__perm_probe_"
 
-_resolved: dict[str, str] = {}
+_resolved: dict[tuple[str, str], str] = {}
 
 
-def marker_parent_id(benchling: Benchling, env: str) -> str:
+def marker_parent_id(benchling: Benchling, env: str, folder_name: str = MARKER_FOLDER_NAME) -> str:
     """Id of the marker parent. Raises unless exactly one active folder carries the name."""
-    if env in _resolved:
-        return _resolved[env]
-    matches = [f for page in benchling.folders.list(name=MARKER_FOLDER_NAME) for f in page
-               if getattr(f, "archive_record", None) is None and f.name == MARKER_FOLDER_NAME]
+    if (env, folder_name) in _resolved:
+        return _resolved[env, folder_name]
+    matches = [f for page in benchling.folders.list(name=folder_name) for f in page
+               if getattr(f, "archive_record", None) is None and f.name == folder_name]
     if not matches:
-        raise RuntimeError(f"marker folder {MARKER_FOLDER_NAME!r} not found on the {env} tenant — "
+        raise RuntimeError(f"marker folder {folder_name!r} not found on the {env} tenant — "
                            f"create it in Benchling")
     if len(matches) > 1:
-        raise RuntimeError(f"{len(matches)} folders named {MARKER_FOLDER_NAME!r} on the {env} "
+        raise RuntimeError(f"{len(matches)} folders named {folder_name!r} on the {env} "
                            f"tenant ({', '.join(f.id for f in matches)}) — leave exactly one")
-    _resolved[env] = matches[0].id
-    return _resolved[env]
+    _resolved[env, folder_name] = matches[0].id
+    return _resolved[env, folder_name]
 
 
 def _marker_folders(benchling: Benchling, parent_id: str, prefix: str) -> list:
@@ -41,32 +41,36 @@ def _marker_folders(benchling: Benchling, parent_id: str, prefix: str) -> list:
             if getattr(f, "archive_record", None) is None and f.name == prefix]
 
 
-def has_marker(benchling: Benchling, prefix: str, env: str) -> bool:
+def has_marker(benchling: Benchling, prefix: str, env: str,
+               folder_name: str = MARKER_FOLDER_NAME) -> bool:
     """Whether this order's marker exists."""
-    return bool(_marker_folders(benchling, marker_parent_id(benchling, env), prefix))
+    return bool(_marker_folders(benchling, marker_parent_id(benchling, env, folder_name), prefix))
 
 
-def list_markers(benchling: Benchling, env: str) -> set[str]:
+def list_markers(benchling: Benchling, env: str, folder_name: str = MARKER_FOLDER_NAME) -> set[str]:
     """Every completed order prefix in one listing — a sync's whole batch, without a lookup per
     order."""
-    parent = marker_parent_id(benchling, env)
+    parent = marker_parent_id(benchling, env, folder_name)
     return {f.name for page in benchling.folders.list(parent_folder_id=parent) for f in page
             if getattr(f, "archive_record", None) is None and f.name
             and not f.name.startswith(PROBE_PREFIX)}
 
 
-def write_marker(benchling: Benchling, prefix: str, env: str) -> str:
+def write_marker(benchling: Benchling, prefix: str, env: str,
+                 folder_name: str = MARKER_FOLDER_NAME) -> str:
     """Create the order's marker folder (idempotent); return its id."""
-    parent = marker_parent_id(benchling, env)
+    parent = marker_parent_id(benchling, env, folder_name)
     existing = _marker_folders(benchling, parent, prefix)
     if existing:
         return existing[0].id
     return benchling.folders.create(FolderCreate(name=prefix, parent_folder_id=parent)).id
 
 
-def archive_marker(benchling: Benchling, prefix: str, env: str) -> int:
+def archive_marker(benchling: Benchling, prefix: str, env: str,
+                   folder_name: str = MARKER_FOLDER_NAME) -> int:
     """Archive the order's marker folder(s); return how many were archived."""
-    ids = [f.id for f in _marker_folders(benchling, marker_parent_id(benchling, env), prefix)]
+    ids = [f.id for f in _marker_folders(benchling, marker_parent_id(benchling, env, folder_name),
+                                         prefix)]
     if ids:
         benchling.folders.archive(ids, FoldersArchiveReason.MADE_IN_ERROR)
     return len(ids)

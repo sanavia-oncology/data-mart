@@ -68,6 +68,21 @@ What it does:
 
 ---
 
+## ADC orders
+
+An ADC order's merged sheet comes from the ADC Orders tab of merge-order-sheets. Its GenScript
+order must already be on the tenant: each ADC lot links to a GenScript lot.
+
+```bash
+python scripts/adc_lot_uploader.py --csv <merged_adc_order>.csv --env test --location loc_xxxxxxxxxxxx
+python scripts/adc_status.py --order-id WBPX10145 --env test
+python scripts/dev-tools/adc_lot_cleanup.py --order-id WBPX10145 --env test
+```
+
+The status mirror for these is `logs/status-adc-<env>.json`.
+
+---
+
 **Want to understand what a run actually does?** Open
 [`genscript_uploader.html`](genscript_uploader.html) in a browser for the code
 walkthrough.

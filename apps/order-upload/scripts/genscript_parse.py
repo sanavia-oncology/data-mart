@@ -416,10 +416,11 @@ def build_box_payloads(tubes_by_row: list[list[dict]], order_id_prefix: str,
 
 
 def build_container_payloads(flat: list[tuple[int, dict]], df: pd.DataFrame,
-                             box_id_by_key: dict, container_type_id: str, env: str) -> list:
+                             box_id_by_key: dict, container_type_id: str, env: str,
+                             name_for=lot_name_for) -> list:
     return [
         ContainerCreate(
-            name=lot_name_for(df.iloc[i]),
+            name=name_for(df.iloc[i]),
             schema_id=SCHEMAS[env]["container"],
             parent_storage_id=f"{box_id_by_key[box_key(t)]}:{t['pos']}",
             fields=make_fields({"LL1": "", "LL2": "", "Type": container_type_id}),
