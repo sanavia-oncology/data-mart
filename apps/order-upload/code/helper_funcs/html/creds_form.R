@@ -20,6 +20,6 @@ creds_fields <- function(cur, orders_value, adc_value = "") {
         tags$hr(),
         # Land in the app env file, not the creds file — they're config, not secrets.
         folder("cr_orders", "Orders folder", orders_value),
-        folder("cr_adc_orders", "ADC orders folder (optional)", adc_value)
+        folder("cr_adc_orders", "ADC orders folder", adc_value)
     )
 }
