@@ -2,20 +2,24 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "NoObjectDeletesUnderOrders",
+      "Sid": "NoObjectDeletesUntilThisPolicyChanges",
       "Effect": "Deny",
       "Principal": "*",
-      "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"],
-      "Resource": [
-        "arn:aws:s3:::sanavia-experiment-raw-data/genscript-orders/*",
-        "arn:aws:s3:::sanavia-experiment-raw-data/adc-orders/*"
-      ]
+      "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion"
+      ],
+      "Resource": "arn:aws:s3:::sanavia-experiment-raw-data/*"
     },
     {
       "Sid": "KeepBucketAndVersionHistory",
       "Effect": "Deny",
       "Principal": "*",
-      "Action": ["s3:DeleteBucket", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration"],
+      "Action": [
+        "s3:DeleteBucket",
+        "s3:PutBucketVersioning",
+        "s3:PutLifecycleConfiguration"
+      ],
       "Resource": "arn:aws:s3:::sanavia-experiment-raw-data"
     }
   ]
