@@ -1282,29 +1282,10 @@ server = function(input, output, session) {
 
     # 9. adc orders
     adc_list_val = reactiveVal()
+    adc_order_val = reactiveVal()
+    adc_old_file_val = reactiveVal()
     adc_front_val = reactiveVal(0)
     adc_paths_val = reactiveVal(order_files_paths)
-
-    if (is.list(order_files_paths)) {
-        updateSelectizeInput(session, "adc_gs_orders",
-                             choices = names(order_files_paths))
-    }
-
-    observe({
-        paths = tryCatch(
-            get_paths_by_order(main_folder),
-            error = function(e) {
-                return(NULL)
-            }
-        )
-
-        if (is.list(paths)) {
-            adc_paths_val(paths)
-            updateSelectizeInput(session, "adc_gs_orders",
-                                 choices = names(paths),
-                                 selected = isolate(input$adc_gs_orders))
-        }
-    }, priority = -1) |> bindEvent(input$merge_sheets, input$upload_eng_sheets)
 
     output$adc_front_tab = DT::renderDataTable(DT::datatable({
         adc_front_val()
@@ -1312,138 +1293,367 @@ server = function(input, output, session) {
     },
     rownames = TRUE,
     selection = "none",
-    options = list(pageLength=5,
-                   dom = "tp",
+    options = list(pageLength=6,
+                   dom = "tpf",
                    columnDefs = list(
                        list(className='dt-nowrap', targets='_all'))
     )))
 
-    adc_hint_ui = tags$p("Pick the GenScript order(s), upload the ADC list, then preprocess.",
-                         class="h6 text-secondary")
+    adc_front_ui = function() {
+        tags$div(
+            id = "adc_main_contents2",
+            class="row",
+            tags$div(
+                class="col",
+                tags$p("Merged ADC orders table",
+                       class="h5 text-primary fw-bold"),
+                tags$p(""),
+                DT::dataTableOutput("adc_front_tab")
+            )
+        )
+    }
 
-    output$adc_match = renderUI(adc_hint_ui)
+    if (nzchar(adc_folder)) {
+        insertUI(
+            "#adc_main_contents",
+            "afterEnd",
+            ui=adc_front_ui()
+        )
+    }
 
     observe({
-        removeUI("#adc_merge_div1")
-        adc_list_val(NULL)
-        output$adc_match = renderUI(adc_hint_ui)
-        output$adc_preview = DT::renderDataTable(NULL)
+        oid = trimws(input$adc_order_id_text)
 
-        info = input$adc_list_file
-
-        if (is.null(info)) {
+        if (nchar(oid) <= 1) {
             showNotification(
-                ui = "Please upload file.",
+                ui = paste("Please enter a valid order ID"),
                 type = "message",
                 duration = 5
             )
         }else{
-            adc_df = tryCatch(
-                adc_preproc_list(info[,"datapath"]),
+            if (oid %in% adc_front_table(adc_folder)$order_id) {
+                showNotification(
+                    ui = paste("Entered order ID exists. A new merged sheet will be added."),
+                    type = "message",
+                    duration = 5
+                )
+            }
+
+            paths = tryCatch(
+                get_paths_by_order(main_folder),
                 error = function(e) {
-                    error_msg = "An error occurred in 'adc_preproc_list()'."
-                    return(error_msg)
+                    return(NULL)
                 }
             )
 
-            if (is.data.frame(adc_df)) {
-                pcheck = adc_list_check(adc_df)
-            }else{
-                pcheck = adc_df
+            if (is.list(paths)) {
+                adc_paths_val(paths)
             }
 
-            if (!pcheck == "pass") {
+            gs_orders = character(0)
+            if (is.list(adc_paths_val())) {
+                gs_orders = names(adc_paths_val())
+            }
+
+            adc_order_val(oid)
+            adc_list_val(NULL)
+            adc_old_file_val(input$adc_list_file$datapath)
+
+            removeUI("#adc_order_id_div")
+
+            insertUI(
+                selector = "#adc_current_date",
+                where = "afterEnd",
+                ui = tags$div(
+                    id = "adc_order_id_div",
+                    tags$p(paste0("Order ID: ", oid),
+                           class="text-secondary"),
+                    tags$p(""),
+                    actionButton(inputId="adc_reset_form",
+                                 label="Back to Frontpage",
+                                 width="100%",
+                                 disabled=FALSE),
+                    tags$div(id="adc_below_reset_div"),
+                    tags$div(id="adc_below_reset_div1")
+                )
+            )
+
+            order_details_ui = tags$div(
+                class="col-3",
+                tags$p("Order details",
+                       class="h5 text-primary fw-bold"),
+                selectInput("adc_manufacturer",
+                            "Manufacturer",
+                            choices = c("WuXi XDC"),
+                            width="100%"),
+                selectizeInput("adc_gs_orders",
+                               "Made from GenScript order(s)",
+                               choices = gs_orders,
+                               multiple = TRUE,
+                               options = list(placeholder = "Select order(s)..."),
+                               width="100%"),
+                numericInput("adc_tubes_per_lot",
+                             "Tubes per ADC lot",
+                             value = 4,
+                             min = 1,
+                             step = 1,
+                             width="100%")
+            )
+
+            adc_list_ui = tags$div(
+                class="col-3",
+                tags$p("ADC list",
+                       class="h5 text-primary fw-bold"),
+                fileInput("adc_list_file",
+                          "Upload ADC list",
+                          width="100%"),
+                actionButton("adc_preprocess",
+                             "Preprocess ADC List",
+                             width="100%",
+                             class="btn-secondary"),
+                tags$div(id="adc_preproc_bottom_div")
+            )
+
+            ui = tags$div(
+                id = "adc_main_contents2",
+                class="row",
+                order_details_ui,
+                adc_list_ui,
+                tags$div(
+                    class="col-12",
+                    tags$div(id="adc_preview_div")
+                )
+            )
+
+            removeUI("#adc_main_contents2")
+
+            insertUI(
+                selector="#adc_main_contents",
+                where="afterEnd",
+                ui=ui
+            )
+        }
+
+    }) |> bindEvent(input$adc_submit_order_id)
+
+    observe({
+        adc_order_val(NULL)
+        adc_list_val(NULL)
+
+        removeUI("#adc_order_id_div")
+
+        insertUI(
+            selector = "#adc_order_id_top_div",
+            where = "afterEnd",
+            ui = adc_order_id_ui()
+        )
+
+        removeUI("#adc_main_contents2")
+
+        insertUI(
+            selector="#adc_main_contents",
+            where="afterEnd",
+            ui=adc_front_ui()
+        )
+
+    }) |> bindEvent(input$adc_reset_form)
+
+    observe({
+        removeUI("#adc_below_reset_div1")
+        removeUI("#adc_preproc_bottom_div1")
+        removeUI("#adc_preview_div1")
+        adc_list_val(NULL)
+
+        datapath = input$adc_list_file$datapath
+
+        if (is.null(datapath) || identical(datapath, adc_old_file_val())) {
+            showNotification(
+                ui = paste("Please select an ADC list file."),
+                type = "message",
+                duration = 5
+            )
+        }else{
+            ftype = sapply(strsplit(datapath, "\\."), function(x) x[length(x)])
+
+            if (!ftype %in% c("xlsx", "xls")) {
                 showNotification(
-                    ui = pcheck,
+                    ui = paste("Please load an excel file."),
                     type = "message",
-                    duration = 8
+                    duration = 5
                 )
             }else{
-                adc_df = adc_rename_list(adc_df)
-
-                orders = input$adc_gs_orders
-                if ("GenScript Lot No" %in% colnames(adc_df)) {
-                    lots = adc_df[["GenScript Lot No"]]
-                    orders = c(orders, sub("-.*$", "", lots[!is.na(lots)]))
-                }
-                orders = unique(orders)
-                orders = orders[orders %in% names(adc_paths_val())]
-
-                adc_df = adc_link_gs_lots(adc_df,
-                                          adc_gs_lots(adc_paths_val(), orders))
-
-                n_ok = sum(adc_df$n_match == 1)
-                all_ok = n_ok == nrow(adc_df)
-
-                tubes_df = adc_tubes(adc_df)
-                n_tubes = sum(as.numeric(adc_df[["Unit(Tube)"]]))
-                n_boxes = length(unique(unlist(strsplit(tubes_df[["Box Name"]], " | ", fixed=TRUE))))
-
-                show = adc_df[,c("ADC #", "ADC ID", "Antibody", "Unit(Tube)"),drop=F]
-                show[["GenScript lot"]] = adc_df[["source_gs_lot_no"]]
-                sel = !adc_df$n_match == 1
-                show[sel,"GenScript lot"] = paste0(adc_df$n_match[sel], " matches")
-
-                output$adc_preview = DT::renderDataTable(DT::datatable({
-                    show
-                },
-                rownames = FALSE,
-                selection = "none",
-                options = list(pageLength=8,
-                               dom = "tpf",
-                               columnDefs = list(
-                                   list(className='dt-nowrap', targets='_all'))
-                )))
-
-                output$adc_match = renderUI(
-                    tags$div(
-                        tags$p(paste0(n_ok, " of ", nrow(adc_df),
-                                      " ADCs matched to a GenScript lot"),
-                               class="h6 text-secondary"),
-                        tags$p(paste0(n_tubes, " tubes in ", n_boxes,
-                                      " temporary box(es), from 'Unit(Tube)'"),
-                               class="h6 text-secondary"),
-                        if (!all_ok) {
-                            tags$p(paste0("Not matched to exactly one lot: ",
-                                          paste0(adc_df[sel,"ADC ID"], collapse=", ")),
-                                   class="text-danger")
-                        }
-                    )
+                adc_df = tryCatch(
+                    adc_preproc_list(datapath),
+                    error = function(e) {
+                        error_msg = "An error occurred in 'adc_preproc_list()'."
+                        return(error_msg)
+                    }
                 )
 
-                if (all_ok) {
-                    adc_list_val(adc_df)
+                tubes_from = "'Unit(Tube)' in the list"
 
-                    ui = tags$div(
-                        id="adc_merge_div1",
-                        tags$br(),
-                        actionButton(inputId="adc_merge",
-                                     label="Merge ADC Order Sheet",
-                                     class="btn-primary",
-                                     width = "100%")
-                    )
+                if (is.data.frame(adc_df)) {
+                    if (!"Unit(Tube)" %in% colnames(adc_df)) {
+                        adc_df[["Unit(Tube)"]] = rep(as.character(input$adc_tubes_per_lot),
+                                                     nrow(adc_df))
+                        tubes_from = "'Tubes per ADC lot'"
+                    }
+                    pcheck = adc_list_check(adc_df)
+                    if (tubes_from == "'Tubes per ADC lot'" & grepl("Unit(Tube)", pcheck, fixed=TRUE)) {
+                        pcheck = "Please enter a whole number of tubes per ADC lot."
+                    }
+                }else{
+                    pcheck = adc_df
+                }
 
-                    insertUI(
-                        "#adc_merge_div",
-                        "afterEnd",
-                        ui=ui
+                if (!pcheck == "pass") {
+                    showNotification(
+                        ui = pcheck,
+                        type = "message",
+                        duration = 8
                     )
+                }else{
+                    obs_order_id = unique(sub("-.*$", "", adc_df[["Lot No"]]))
+                    n_cols = ncol(adc_df)
+
+                    adc_df = adc_rename_list(adc_df)
+
+                    orders = input$adc_gs_orders
+                    if ("GenScript Lot No" %in% colnames(adc_df)) {
+                        lots = adc_df[["GenScript Lot No"]]
+                        orders = c(orders, sub("-.*$", "", lots[!is.na(lots)]))
+                    }
+                    orders = unique(orders)
+                    orders = orders[orders %in% names(adc_paths_val())]
+
+                    if (!adc_order_val() == obs_order_id) {
+                        showNotification(
+                            ui = paste0("The Order ID entered does not match the observed: ",
+                                        obs_order_id),
+                            type = "message",
+                            duration = 5
+                        )
+                    }else if (length(orders) == 0) {
+                        showNotification(
+                            ui = paste("Please select the GenScript order(s) the ADCs were made from."),
+                            type = "message",
+                            duration = 5
+                        )
+                    }else{
+                        adc_df = adc_link_gs_lots(adc_df,
+                                                  adc_gs_lots(adc_paths_val(), orders))
+
+                        n_ok = sum(adc_df$n_match == 1)
+                        all_ok = n_ok == nrow(adc_df)
+
+                        tubes_df = adc_tubes(adc_df)
+                        n_tubes = sum(as.numeric(adc_df[["Unit(Tube)"]]))
+                        n_boxes = length(unique(unlist(strsplit(tubes_df[["Box Name"]], " | ", fixed=TRUE))))
+
+                        msg = paste0(obs_order_id, " (", n_cols, " cols & ",
+                                     nrow(adc_df), " rows)")
+
+                        ui = tags$div(
+                            id="adc_preproc_bottom_div1",
+                            tags$p(""),
+                            tags$br(),
+                            tags$p(msg,
+                                   class="h6 text-secondary")
+                        )
+
+                        insertUI(
+                            selector="#adc_preproc_bottom_div",
+                            where="afterEnd",
+                            ui=ui
+                        )
+
+                        show = adc_df[,c("ADC #", "ADC ID", "Antibody", "Unit(Tube)"),drop=F]
+                        show[["GenScript lot"]] = adc_df[["source_gs_lot_no"]]
+                        sel = !adc_df$n_match == 1
+                        show[sel,"GenScript lot"] = paste0(adc_df$n_match[sel], " matches")
+
+                        output$adc_preview = DT::renderDataTable(DT::datatable({
+                            show
+                        },
+                        rownames = FALSE,
+                        selection = "none",
+                        options = list(pageLength = 6,
+                                       dom = "tpf",
+                                       columnDefs = list(
+                                           list(className='dt-nowrap', targets='_all'))
+                        )))
+
+                        ui = tags$div(
+                            id="adc_preview_div1",
+                            tags$br(),
+                            tags$p("ADC list preview",
+                                   class="h5 text-primary fw-bold"),
+                            tags$p(paste0(n_ok, " of ", nrow(adc_df),
+                                          " ADCs matched to a GenScript lot"),
+                                   class="h6 text-secondary"),
+                            tags$p(paste0(n_tubes, " tubes in ", n_boxes,
+                                          " temporary box(es), from ", tubes_from),
+                                   class="h6 text-secondary"),
+                            if (!all_ok) {
+                                tags$p(paste0("Not matched to exactly one lot: ",
+                                              paste0(adc_df[sel,"ADC ID"], collapse=", ")),
+                                       class="text-danger")
+                            },
+                            DT::dataTableOutput("adc_preview")
+                        )
+
+                        insertUI(
+                            selector="#adc_preview_div",
+                            where="afterEnd",
+                            ui=ui
+                        )
+
+                        match_rate = paste0(round(mean(adc_df$n_match == 1) * 100, 2), "%")
+
+                        ui2 = tags$div(
+                            id="adc_below_reset_div1",
+                            tags$p(""),
+                            tags$br(),
+                            tags$p(""),
+                            tags$p(paste0(match_rate, " Match Rate!"),
+                                   class="h6 text-secondary"),
+                            if (all_ok) {
+                                actionButton(inputId="adc_merge",
+                                             label="Merge ADC Order Sheet",
+                                             class="btn-primary",
+                                             width="100%",
+                                             disabled=FALSE)
+                            }
+                        )
+
+                        insertUI(
+                            "#adc_below_reset_div",
+                            "afterEnd",
+                            ui=ui2
+                        )
+
+                        if (all_ok) {
+                            adc_list_val(adc_df)
+                        }
+                    }
                 }
             }
         }
+
     }) |> bindEvent(input$adc_preprocess)
 
     observe({
         adc_df = adc_list_val()
 
         if (is.data.frame(adc_df)) {
-            removeUI("#adc_merge_div1")
+            removeUI("#adc_below_reset_div1")
+            removeUI("#adc_main_contents2")
 
             withProgress(message = 'Merge in progress...',
                          value = 0, {
 
                              adc_df = adc_tubes(adc_df)
-                             order_id = unique(sub("-.*$", "", adc_df[["Lot No"]]))
+                             order_id = adc_order_val()
                              sys_date_ = Sys.Date()
 
                              merged_df = cbind("Order ID" = order_id,
@@ -1488,25 +1698,47 @@ server = function(input, output, session) {
                                        overwrite=TRUE)
                          })
 
+            n_tubes = sum(as.numeric(adc_df[["Unit(Tube)"]]))
+
             adc_list_val(NULL)
             adc_front_val(adc_front_val() + 1)
 
-            output$adc_preview = DT::renderDataTable(NULL)
-            output$adc_match = renderUI(
+            ui = tags$div(
+                id = "adc_main_contents2",
+                class="row",
                 tags$div(
-                    tags$p(paste0("Merge complete: ", order_id, ", ",
-                                  nrow(merged_df), " ADC lots"),
-                           class="h6 text-primary fw-bold"),
+                    class="col",
+                    tags$p("Merged ADC order sheet",
+                           class="h5 text-primary fw-bold"),
+                    tags$p(paste0(order_id, ": ", nrow(merged_df), " ADC lots, ",
+                                  n_tubes, " tubes"),
+                           class="h6 text-secondary"),
                     tags$p(paste0("Saved to ", adc_merged_sheets),
                            class="text-secondary")
                 )
             )
 
-            showNotification(
-                ui = "Merge complete!",
-                type = "message",
-                duration = 5
+            insertUI(
+                selector="#adc_main_contents",
+                where="afterEnd",
+                ui=ui
+            )
+
+            ui2 = tags$div(
+                id="adc_below_reset_div1",
+                tags$p(""),
+                tags$br(),
+                tags$p(""),
+                tags$p("Merge complete!",
+                       class="h6 text-secondary")
+            )
+
+            insertUI(
+                "#adc_below_reset_div",
+                "afterEnd",
+                ui=ui2
             )
         }
+
     }) |> bindEvent(input$adc_merge)
 }
