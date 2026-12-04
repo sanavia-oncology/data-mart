@@ -1283,11 +1283,28 @@ server = function(input, output, session) {
     # 9. adc orders
     adc_list_val = reactiveVal()
     adc_front_val = reactiveVal(0)
+    adc_paths_val = reactiveVal(order_files_paths)
 
     if (is.list(order_files_paths)) {
         updateSelectizeInput(session, "adc_gs_orders",
                              choices = names(order_files_paths))
     }
+
+    observe({
+        paths = tryCatch(
+            get_paths_by_order(main_folder),
+            error = function(e) {
+                return(NULL)
+            }
+        )
+
+        if (is.list(paths)) {
+            adc_paths_val(paths)
+            updateSelectizeInput(session, "adc_gs_orders",
+                                 choices = names(paths),
+                                 selected = isolate(input$adc_gs_orders))
+        }
+    }, priority = -1) |> bindEvent(input$merge_sheets, input$upload_eng_sheets)
 
     output$adc_front_tab = DT::renderDataTable(DT::datatable({
         adc_front_val()
@@ -1345,10 +1362,10 @@ server = function(input, output, session) {
                     orders = c(orders, sub("-.*$", "", lots[!is.na(lots)]))
                 }
                 orders = unique(orders)
-                orders = orders[orders %in% names(order_files_paths)]
+                orders = orders[orders %in% names(adc_paths_val())]
 
                 adc_df = adc_link_gs_lots(adc_df,
-                                          adc_gs_lots(order_files_paths, orders))
+                                          adc_gs_lots(adc_paths_val(), orders))
 
                 n_ok = sum(adc_df$n_match == 1)
                 all_ok = n_ok == nrow(adc_df)

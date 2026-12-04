@@ -551,6 +551,8 @@ server <- function(input, output, session) {
         sync_ok(TRUE); sync_fail(NULL)
         selected_rv(character(0)); session$sendCustomMessage("clearSel", list())
         result_rv(NULL)
+        # A freezer picked for one type is the wrong place for the other; make the user choose again.
+        updateSelectizeInput(session, "upload_location", selected = "")
         df <- load_orders()
         if (!length(read_status_cache(ecfg())))
             launch_status(if (nrow(df)) df$order_id else character(0))
