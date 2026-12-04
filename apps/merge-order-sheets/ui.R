@@ -43,5 +43,6 @@ bslib::page_navbar(
     underline = FALSE,
     footer = footer_section(),
 
-    application_page
+    application_page,
+    adc_page
 )

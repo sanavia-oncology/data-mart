@@ -4,6 +4,7 @@
 server = function(input, output, session) {
     dotenv::load_dot_env("~/.env_data_mart_order_upload")
     main_folder = Sys.getenv("GS_ORDERS_DIR")
+    adc_folder = Sys.getenv("ADC_ORDERS_DIR")
     
     # Part I ------------------------------------------------------------ #
     # organize file paths by order
@@ -1278,5 +1279,194 @@ server = function(input, output, session) {
         
     }) |> bindEvent(input$upload_eng_sheets)
     
-}
 
+    # 9. adc orders
+    adc_list_val = reactiveVal()
+    adc_front_val = reactiveVal(0)
+
+    if (is.list(order_files_paths)) {
+        updateSelectizeInput(session, "adc_gs_orders",
+                             choices = names(order_files_paths))
+    }
+
+    output$adc_front_tab = DT::renderDataTable(DT::datatable({
+        adc_front_val()
+        adc_front_table(adc_folder)
+    },
+    rownames = TRUE,
+    selection = "none",
+    options = list(pageLength=6,
+                   dom = "tpf",
+                   columnDefs = list(
+                       list(className='dt-nowrap', targets='_all'))
+    )))
+
+    observe({
+        removeUI("#adc_merge_div1")
+        adc_list_val(NULL)
+        output$adc_match = renderUI(NULL)
+        output$adc_preview = DT::renderDataTable(NULL)
+
+        info = input$adc_list_file
+
+        if (is.null(info)) {
+            showNotification(
+                ui = "Please upload file.",
+                type = "message",
+                duration = 5
+            )
+        }else{
+            adc_df = tryCatch(
+                adc_preproc_list(info[,"datapath"]),
+                error = function(e) {
+                    error_msg = "An error occurred in 'adc_preproc_list()'."
+                    return(error_msg)
+                }
+            )
+
+            if (is.data.frame(adc_df)) {
+                pcheck = adc_list_check(adc_df)
+            }else{
+                pcheck = adc_df
+            }
+
+            if (!pcheck == "pass") {
+                showNotification(
+                    ui = pcheck,
+                    type = "message",
+                    duration = 8
+                )
+            }else{
+                adc_df = adc_rename_list(adc_df)
+
+                orders = input$adc_gs_orders
+                if ("GenScript Lot No" %in% colnames(adc_df)) {
+                    lots = adc_df[["GenScript Lot No"]]
+                    orders = c(orders, sub("-.*$", "", lots[!is.na(lots)]))
+                }
+                orders = unique(orders)
+                orders = orders[orders %in% names(order_files_paths)]
+
+                adc_df = adc_link_gs_lots(adc_df,
+                                          adc_gs_lots(order_files_paths, orders))
+
+                n_ok = sum(adc_df$n_match == 1)
+                all_ok = n_ok == nrow(adc_df)
+
+                show = adc_df[,c("ADC #", "ADC ID", "Antibody", "Unit(Tube)"),drop=F]
+                show[["GenScript lot"]] = adc_df[["source_gs_lot_no"]]
+                sel = !adc_df$n_match == 1
+                show[sel,"GenScript lot"] = paste0(adc_df$n_match[sel], " matches")
+
+                output$adc_preview = DT::renderDataTable(DT::datatable({
+                    show
+                },
+                rownames = FALSE,
+                selection = "none",
+                options = list(pageLength=8,
+                               dom = "tpf",
+                               columnDefs = list(
+                                   list(className='dt-nowrap', targets='_all'))
+                )))
+
+                output$adc_match = renderUI(
+                    tags$div(
+                        tags$p(paste0(n_ok, " of ", nrow(adc_df),
+                                      " ADCs matched to a GenScript lot"),
+                               class="h6 text-secondary"),
+                        if (!all_ok) {
+                            tags$p(paste0("Not matched to exactly one lot: ",
+                                          paste0(adc_df[sel,"ADC ID"], collapse=", ")),
+                                   class="text-danger")
+                        }
+                    )
+                )
+
+                if (all_ok) {
+                    adc_list_val(adc_df)
+
+                    ui = tags$div(
+                        id="adc_merge_div1",
+                        tags$br(),
+                        actionButton(inputId="adc_merge",
+                                     label="Merge ADC Order Sheet",
+                                     class="btn-primary",
+                                     width = "100%")
+                    )
+
+                    insertUI(
+                        "#adc_merge_div",
+                        "afterEnd",
+                        ui=ui
+                    )
+                }
+            }
+        }
+    }) |> bindEvent(input$adc_preprocess)
+
+    observe({
+        adc_df = adc_list_val()
+
+        if (is.data.frame(adc_df)) {
+            removeUI("#adc_merge_div1")
+
+            withProgress(message = 'Merge in progress...',
+                         value = 0, {
+
+                             adc_df = adc_tubes(adc_df)
+                             order_id = unique(sub("-.*$", "", adc_df[["Lot No"]]))
+                             sys_date_ = Sys.Date()
+
+                             merged_df = cbind("Order ID" = order_id,
+                                               adc_df[,c("ADC #", "ADC ID", "Antibody",
+                                                         "payload", "Lot No",
+                                                         "GenScript Order"),drop=F],
+                                               "Manufacturer" = input$adc_manufacturer,
+                                               adc_df[,c("Amount(mg)", "DAR", "Purity(%)",
+                                                         "FDRI(%)", "Endotoxin(EU/mg)",
+                                                         "Concentration(mg/ml)", "Buffer",
+                                                         "source_gs_lot_no",
+                                                         "assembly_id_alias",
+                                                         "Box Name", "Box Type",
+                                                         "Position", "Volume(ml)"),drop=F],
+                                               merge_date = rep(sys_date_, nrow(adc_df)))
+
+                             adc_folder_order = Sys.glob(paste0(adc_folder, "/*/", order_id))[1]
+
+                             if (is.na(adc_folder_order)) {
+                                 adc_folder_order = paste0(adc_folder, "/",
+                                                           substr(sys_date_, 1, 7), "/",
+                                                           order_id)
+                             }
+
+                             adc_merged_sheets = paste0(adc_folder_order, "/merged_sheets")
+                             adc_order_data = paste0(adc_folder_order, "/order_data")
+
+                             dir.create(adc_merged_sheets, recursive=TRUE, showWarnings=FALSE)
+                             dir.create(adc_order_data, recursive=TRUE, showWarnings=FALSE)
+
+                             write.csv(merged_df,
+                                       file=paste0(adc_merged_sheets, "/",
+                                                   order_id, "_", sys_date_,
+                                                   "-merged-sheets.csv"),
+                                       row.names=F,
+                                       na="")
+
+                             info = input$adc_list_file
+                             file.copy(info[,"datapath"],
+                                       paste0(adc_order_data, "/",
+                                              gsub(" ", "_", info[,"name"])),
+                                       overwrite=TRUE)
+                         })
+
+            adc_list_val(NULL)
+            adc_front_val(adc_front_val() + 1)
+
+            showNotification(
+                ui = "Merge complete!",
+                type = "message",
+                duration = 5
+            )
+        }
+    }) |> bindEvent(input$adc_merge)
+}
